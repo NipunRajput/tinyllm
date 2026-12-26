@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinyLLM — a language model built from scratch</title>
+<style>
+  :root {
+    --bg: #f6f3ec;
+    --panel: #fffdf8;
+    --ink: #22201c;
+    --muted: #6d675d;
+    --line: #e4ded2;
+    --accent: #2f6b5a;
+    --accent-ink: #ffffff;
+    --accent-soft: #e3eee9;
+    --tok-a: #e9f1fb;
+    --tok-b: #fbefe2;
+    --danger: #a4452c;
+    --radius: 12px;
+    --story: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--ui); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 48px; }
+
+  header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+  h1 { margin: 0; font: 600 30px/1.1 var(--story); letter-spacing: -0.01em; }
+  h1 span { color: var(--accent); }
+  .tagline { margin: 6px 0 0; color: var(--muted); }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .stat b { color: var(--ink); font-weight: 600; }
+
+  .grid { display: grid; grid-template-columns: 290px 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } .grid main { order: -1; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+
+  aside h2, .section-title { margin: 0 0 12px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .control { margin-bottom: 18px; }
+  .control label { display: flex; justify-content: space-between; font-weight: 600; font-size: 14px; }
+  .control output { font: 500 13px var(--mono); color: var(--accent); }
+  .control small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin: 6px 0 0; }
+  input[type=number] { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; font: 14px var(--ui); background: #fff; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; margin-top: 6px; }
+  .seg button { border: 0; background: #fff; padding: 7px 4px; font: 13px var(--ui); color: var(--muted); cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 12px; font: 13px var(--ui); color: var(--ink); cursor: pointer; }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  textarea { width: 100%; min-height: 76px; resize: vertical; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; font: 17px/1.5 var(--story); color: var(--ink); background: #fff; }
+  textarea:focus, input:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .actions { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  .btn { border: 0; border-radius: 9px; padding: 10px 18px; font: 600 14px var(--ui); cursor: pointer; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); }
+  .btn.primary:disabled { opacity: 0.55; cursor: default; }
+  .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--ink); }
+  .btn.stop { background: var(--danger); color: #fff; }
+  .hint { color: var(--muted); font-size: 12.5px; margin-left: auto; }
+  kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: #fff; }
+
+  .story { margin-top: 18px; min-height: 260px; padding: 22px 26px; font: 19px/1.75 var(--story); white-space: pre-wrap; word-wrap: break-word; }
+  .story .prompt { font-weight: 700; }
+  .story .placeholder { color: var(--muted); font-style: italic; }
+  .story .t { border-radius: 3px; transition: background 0.15s; }
+  .mode-tokens .story .t { box-shadow: inset 0 -1px 0 rgba(0,0,0,0.08); }
+  .mode-tokens .story .t:nth-child(odd) { background: var(--tok-a); }
+  .mode-tokens .story .t:nth-child(even) { background: var(--tok-b); }
+  .mode-tokens .story .t, .mode-confidence .story .t { cursor: help; }
+  .story .t:hover { outline: 1px solid var(--accent); }
+  .cursor { display: inline-block; width: 0.5em; height: 1.1em; vertical-align: -0.15em; background: var(--accent); margin-left: 1px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .statusbar { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .statusbar b { color: var(--ink); font-weight: 600; }
+  .legend { display: none; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+  .mode-confidence .legend { display: flex; }
+  .legend .bar { width: 140px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, hsl(8 80% 82%), hsl(45 85% 85%), hsl(150 45% 86%)); }
+
+  #tip { position: fixed; z-index: 10; pointer-events: none; min-width: 210px; background: #22201c; color: #f6f3ec; border-radius: 10px; padding: 10px 12px; font: 13px var(--ui); box-shadow: 0 8px 24px rgba(0,0,0,0.18); display: none; }
+  #tip .head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; color: #cfc8ba; }
+  #tip .row { display: grid; grid-template-columns: 82px 1fr 44px; align-items: center; gap: 8px; margin: 3px 0; }
+  #tip .row code { font: 12.5px var(--mono); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  #tip .row .b { height: 7px; border-radius: 4px; background: #8fb8a8; }
+  #tip .row.chosen code { color: #ffd98a; }
+  #tip .row.chosen .b { background: #ffd98a; }
+  #tip .row span:last-child { text-align: right; font-variant-numeric: tabular-nums; color: #cfc8ba; }
+
+  .under { margin-top: 28px; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .fact h3 { margin: 0 0 4px; font: 600 15px var(--ui); }
+  .fact p { margin: 0; color: var(--muted); font-size: 13.5px; }
+  .error { color: var(--danger); }
+  footer { margin-top: 28px; color: var(--muted); font-size: 12.5px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <header>
+    <div>
+      <h1>Tiny<span>LLM</span></h1>
+      <p class="tagline">A small language model written and trained from scratch, running on this laptop.</p>
+    </div>
+    <div class="stats" id="stats"><span class="stat">loading model…</span></div>
+  </header>
+
+  <div class="grid">
+    <aside class="card">
+      <h2>Sampling</h2>
+      <div class="control">
+        <label for="temperature">Temperature <output id="temperature-v"></output></label>
+        <input type="range" id="temperature" min="0" max="1.5" step="0.05" value="0.8">
+        <small>Higher = more surprising word choices. 0 = always the most likely word.</small>
+      </div>
+      <div class="control">
+        <label for="top_k">Top-k <output id="top_k-v"></output></label>
+        <input type="range" id="top_k" min="1" max="200" step="1" value="50">
+        <small>Only sample from the k most likely next tokens.</small>
+      </div>
+      <div class="control">
+        <label for="top_p">Top-p <output id="top_p-v"></output></label>
+        <input type="range" id="top_p" min="0.1" max="1" step="0.01" value="0.95">
+        <small>Only sample from the smallest set of tokens covering this much probability.</small>
+      </div>
+      <div class="control">
+        <label for="max_new_tokens">Max length <output id="max_new_tokens-v"></output></label>
+        <input type="range" id="max_new_tokens" min="20" max="600" step="10" value="300">
+        <small>Tokens to generate. The model usually ends the story itself first.</small>
+      </div>
+      <div class="control">
+        <label for="seed">Seed</label>
+        <input type="number" id="seed" placeholder="random" min="0">
+        <small>Set a number to get the same story every time.</small>
+      </div>
+      <div class="control">
+        <label>View</label>
+        <div class="seg" role="group" aria-label="Output view">
+          <button data-mode="plain" aria-pressed="true">Text</button>
+          <button data-mode="tokens" aria-pressed="false">Tokens</button>
+          <button data-mode="confidence" aria-pressed="false">Confidence</button>
+        </div>
+        <small>Hover a word in Tokens or Confidence view to see what else the model considered.</small>
+      </div>
+    </aside>
+
+    <main>
+      <div class="card">
+        <div class="chips" id="presets"></div>
+        <label for="prompt" class="section-title">Start a story</label>
+        <textarea id="prompt">Once upon a time, a little dragon</textarea>
+        <div class="actions">
+          <button class="btn primary" id="go">Generate</button>
+          <button class="btn stop" id="stop" hidden>Stop</button>
+          <button class="btn ghost" id="continue" hidden>Continue story</button>
+          <span class="hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to generate</span>
+        </div>
+      </div>
+
+      <div class="card story" id="story" aria-live="polite"><span class="placeholder">Your story will appear here, one token at a time.</span></div>
+      <div class="legend"><span>unlikely</span><span class="bar"></span><span>confident</span></div>
+      <div class="statusbar" id="status"></div>
+    </main>
+  </div>
+
+  <section class="under">
+    <div class="section-title">Under the hood</div>
+    <div class="facts">
+      <div class="card fact"><h3>Own tokenizer</h3><p>Byte-level BPE trained from scratch on the stories: 8,192 tokens. Switch to Tokens view to see the pieces.</p></div>
+      <div class="card fact"><h3>Llama-style transformer</h3><p>8 layers, RMSNorm, rotary position embeddings, grouped-query attention and SwiGLU, all hand-written in PyTorch.</p></div>
+      <div class="card fact"><h3>Trained on a laptop</h3><p>524M tokens of TinyStories on an RTX 4050 (6 GB), bf16, in chunks with a GPU heat guard.</p></div>
+      <div class="card fact"><h3>Streaming generation</h3><p>KV cache plus temperature, top-k and nucleus sampling; each token is sent to this page as it is produced.</p></div>
+    </div>
+  </section>
+  <footer>No pretrained weights and no Hugging Face model code: everything here was trained from random numbers.</footer>
+</div>
+<div id="tip" role="tooltip"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const PRESETS = [
+  "Once upon a time, a little dragon",
+  "Lily found a shiny key under her bed.",
+  "Tom and his dog went to the beach.",
+  "The old owl said to the little bird,",
+  "One rainy day, Ben was bored.",
+];
+const sliders = ["temperature", "top_k", "top_p", "max_new_tokens"];
+let mode = "plain", controller = null, lastText = "";
+
+// ---------- controls ----------
+for (const id of sliders) {
+  const el = $(id), out = $(id + "-v");
+  const show = () => out.textContent = el.value;
+  el.addEventListener("input", show); show();
+}
+for (const p of PRESETS) {
+  const b = document.createElement("button");
+  b.className = "chip"; b.textContent = p;
+  b.onclick = () => { $("prompt").value = p; generate(); };
+  $("presets").appendChild(b);
+}
+document.querySelectorAll(".seg button").forEach((b) => b.onclick = () => {
+  mode = b.dataset.mode;
+  document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  $("app").className = "wrap mode-" + mode;
+  applyConfidence();
+});
+$("go").onclick = () => generate();
+$("stop").onclick = () => controller && controller.abort();
+$("continue").onclick = () => { $("prompt").value = lastText; generate(); };
+$("prompt").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); generate(); }
+});
+
+// ---------- model info ----------
+fetch("/api/info").then((r) => r.json()).then((i) => {
+  const c = i.config;
+  $("stats").innerHTML = [
+    `<b>${(i.params / 1e6).toFixed(1)}M</b> parameters`,
+    `<b>${c.n_layer}</b> layers · <b>${c.block_size}</b> context`,
+    `val perplexity <b>${i.val_ppl.toFixed(2)}</b>`,
+    `trained <b>${i.step.toLocaleString()}</b> steps`,
+    `running on <b>${i.device.replace("NVIDIA GeForce ", "")}</b>`,
+  ].map((s) => `<span class="stat">${s}</span>`).join("");
+}).catch(() => $("stats").innerHTML = `<span class="stat error">server not reachable</span>`);
+
+// ---------- rendering ----------
+function tokenSpan(text, data, cls) {
+  const s = document.createElement("span");
+  s.className = "t" + (cls ? " " + cls : "");
+  s.textContent = text;
+  if (data) s._data = data;
+  return s;
+}
+function confColor(p) {           // red (unlikely) -> yellow -> green (confident)
+  const hue = Math.round(8 + 142 * Math.min(1, Math.max(0, p)));
+  return `hsl(${hue} ${hue < 60 ? 80 : 45}% ${hue < 60 ? 85 : 87}%)`;
+}
+function applyConfidence() {
+  document.querySelectorAll("#story .t").forEach((s) => {
+    s.style.background = mode === "confidence" && s._data ? confColor(s._data.p) : "";
+  });
+}
+
+const tip = $("tip");
+$("story").addEventListener("mousemove", (e) => {
+  const s = e.target.closest(".t");
+  if (!s || !s._data || mode === "plain") { tip.style.display = "none"; return; }
+  const d = s._data, esc = (t) => JSON.stringify(t).slice(1, -1).replace(/</g, "&lt;");
+  const chosenIn = d.top.some((t) => t.text === d.piece);
+  const rows = d.top.map((t) => row(t.text, t.p, t.text === d.piece)).join("") +
+               (chosenIn ? "" : row(d.piece, d.p, true));
+  function row(t, p, chosen) {
+    return `<div class="row${chosen ? " chosen" : ""}"><code>"${esc(t)}"</code>` +
+           `<div class="b" style="width:${Math.max(2, p * 100)}%"></div><span>${(p * 100).toFixed(1)}%</span></div>`;
+  }
+  tip.innerHTML = `<div class="head"><span>token #${d.id}</span><span>picked: ${(d.p * 100).toFixed(1)}%</span></div>${rows}`;
+  tip.style.display = "block";
+  const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8);
+  const y = e.clientY + 18 + tip.offsetHeight > innerHeight ? e.clientY - tip.offsetHeight - 12 : e.clientY + 18;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+});
+$("story").addEventListener("mouseleave", () => tip.style.display = "none");
+
+// ---------- generation ----------
+function setRunning(on) {
+  $("go").disabled = on; $("stop").hidden = !on;
+  $("continue").hidden = on || !lastText;
+}
+
+async function generate() {
+  if (controller) controller.abort();
+  const prompt = $("prompt").value.trim();
+  if (!prompt) return;
+  const story = $("story");
+  story.innerHTML = "";
+  const promptWrap = document.createElement("span"); promptWrap.className = "prompt";
+  const cursor = document.createElement("span"); cursor.className = "cursor";
+  story.append(promptWrap, cursor);
+  $("status").innerHTML = "<span>thinking…</span>";
+
+  const seed = $("seed").value;
+  const body = {
+    prompt, seed: seed === "" ? null : Number(seed),
+    temperature: +$("temperature").value, top_k: +$("top_k").value,
+    top_p: +$("top_p").value, max_new_tokens: +$("max_new_tokens").value,
+  };
+  controller = new AbortController();
+  setRunning(true);
+  let text = "", n = 0, t0 = performance.now(), summary = null;
+  try {
+    const res = await fetch("/api/generate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body), signal: controller.signal,
+    });
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let k;
+      while ((k = buf.indexOf("\n\n")) >= 0) {
+        const line = buf.slice(0, k); buf = buf.slice(k + 2);
+        if (!line.startsWith("data: ")) continue;
+        const ev = JSON.parse(line.slice(6));
+        if (ev.prompt_tokens) {
+          for (const t of ev.prompt_tokens) promptWrap.appendChild(tokenSpan(t.text, null));
+          text = ev.prompt_tokens.map((t) => t.text).join("");
+        } else if (ev.done) {
+          summary = ev;
+        } else {
+          const s = tokenSpan(ev.text, ev);
+          if (mode === "confidence") s.style.background = confColor(ev.p);
+          story.insertBefore(s, cursor);
+          text += ev.text; n++;
+          if (n % 8 === 0) $("status").innerHTML = `<span><b>${n}</b> tokens</span>`;
+        }
+      }
+    }
+  } catch (e) {
+    if (e.name !== "AbortError") $("status").innerHTML = `<span class="error">error: ${e.message}</span>`;
+  }
+  cursor.remove();
+  lastText = text;
+  controller = null;
+  setRunning(false);
+  const secs = summary ? summary.seconds : (performance.now() - t0) / 1000;
+  const why = summary ? (summary.stopped === "end of story" ? "the model ended the story" : "reached max length") : "stopped";
+  $("status").innerHTML =
+    `<span><b>${n}</b> tokens</span><span><b>${(n / Math.max(secs, 1e-6)).toFixed(0)}</b> tokens/s</span>` +
+    `<span><b>${secs.toFixed(2)}</b> s</span><span>${why}</span>`;
+}
+</script>
+</body>
+</html>
